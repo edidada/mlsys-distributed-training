@@ -1,0 +1,1 @@
+Implementation and verification notes are recorded in the accompanying public lab report. No enrolled-student time estimate or course feedback is claimed.
