@@ -106,15 +106,19 @@ class ZeroDPStage3FCLayer(object):
                 the number of elements in each shard **including padding**.
         """
 
-        """TODO: Your code here"""
+        if num_shards <= 0 or not 0 <= shard_idx < num_shards:
+            raise ValueError("Invalid shard index or count")
+        flat = np.asarray(tensor).reshape(-1)
+        shard_size = (flat.size + num_shards - 1) // num_shards
+        padded = np.zeros(shard_size * num_shards, dtype=flat.dtype)
+        padded[:flat.size] = flat
+        start = shard_idx * shard_size
+        return padded[start:start + shard_size].copy(), shard_size
 
-        # Hint: You need to handle the case when tensor.numel() is not divisible by 
-        # num_shards by padding zeros at the end of the flattened tensor before 
-        # partitioning. The returned shard should INCLUDE the padded elements.
-        # We keep track of the original shard_size (without padding) for
-        # later use in communication.
-
-        return (np.empty(8), 8)
+    def _gather(self, shard, numel, shape):
+        full = np.empty(shard.size * self.dp_size, dtype=shard.dtype)
+        self.comm.Allgather(np.ascontiguousarray(shard), full)
+        return full[:numel].reshape(shape)
 
     def zero_grad(self):
         self.grad_w_shard = np.zeros_like(self.w_shard)
@@ -141,10 +145,9 @@ class ZeroDPStage3FCLayer(object):
         """
         self.x = x
 
-        """TODO: Your code here"""
-
-
-        raise NotImplementedError
+        w = self._gather(self.w_shard, self.w_numel, (self.in_dim, self.out_dim))
+        b = self._gather(self.b_shard, self.b_numel, (1, self.out_dim))
+        return x @ w + b
 
     def backward(self, output_grad: np.ndarray) -> List[np.ndarray]:
         """Backward pass under ZeRO-DP Stage 3.
@@ -178,9 +181,16 @@ class ZeroDPStage3FCLayer(object):
             these attributes for the optimizer step.
         """
 
-        """TODO: Your code here"""
-
-        raise NotImplementedError
+        if self.x is None:
+            raise ValueError("forward must be called before backward")
+        w = self._gather(self.w_shard, self.w_numel, (self.in_dim, self.out_dim))
+        grad_w = self.x.T @ output_grad
+        grad_b = output_grad.sum(axis=0, keepdims=True)
+        for full_grad, shard in ((grad_w, self.grad_w_shard), (grad_b, self.grad_b_shard)):
+            send = np.zeros(shard.size * self.dp_size, dtype=shard.dtype)
+            send[:full_grad.size] = full_grad.reshape(-1)
+            self.comm.Reduce_scatter(send, shard)
+        return [output_grad @ w.T]
 
 
 class ZeroDPMLPModel(object):
@@ -314,6 +324,11 @@ class ZeroDPAdam(object):
                     "v": np.zeros_like(param),
                 }
 
-            """TODO: Your code here"""
-
-        raise NotImplementedError
+            state = self.state[key]
+            state["m"] *= self.beta1
+            state["m"] += (1 - self.beta1) * grad
+            state["v"] *= self.beta2
+            state["v"] += (1 - self.beta2) * grad * grad
+            m_hat = state["m"] / (1 - self.beta1 ** self.step_idx)
+            v_hat = state["v"] / (1 - self.beta2 ** self.step_idx)
+            param -= self.lr * m_hat / (np.sqrt(v_hat) + self.eps)

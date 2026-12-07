@@ -1,0 +1,41 @@
+name: Distributed training original tests
+on:
+  push:
+    branches: [edidada/cmu15-442-distributed]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mpi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+      OMPI_MCA_rmaps_base_oversubscribe: '1'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install MPI and Python dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y openmpi-bin libopenmpi-dev
+          python -m pip install 'numpy==1.26.4' 'mpi4py==4.0.3' 'pytest==8.3.5' 'pytest-mpi==0.6' 'h5py==3.13.0'
+          mkdir -p results
+      - name: Original eight-rank group tests
+        run: mpirun -n 8 python -m pytest -v --with-mpi tests/test_get_info.py --junitxml=results/groups.xml 2>&1 | tee results/groups.log
+      - name: Original four-rank communication tests
+        run: |
+          mpirun -n 4 python -m pytest -v --with-mpi tests/test_naive_mp_forward.py tests/test_megatron_mp_forward.py tests/test_naive_mp_backward.py tests/test_megatron_mp_backward.py tests/test_collect_weight_grad.py tests/test_zero_dp_stage3_partition.py tests/test_zero_dp_stage3_fc_forward.py tests/test_zero_dp_stage3_fc_backward.py --junitxml=results/communication.xml 2>&1 | tee results/communication.log
+      - name: Original data split and actual training test
+        run: python -m pytest -v -s tests/test_data_split.py tests/test_zero_dp_stage3_adam.py --junitxml=results/training.xml 2>&1 | tee results/training.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: distributed-original-results
+          path: results/

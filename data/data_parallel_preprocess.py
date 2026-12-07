@@ -41,9 +41,13 @@ def split_data(
         do not shuffle the index as we will shuffle them later
     """
 
-    """TODO: Your code here"""
-
-    # Try to get the correct start_idx and end_idx from dp_size, mp_size and rank and return
-    # the corresponding data
-
-    raise NotImplementedError
+    if mp_size <= 0 or dp_size <= 0 or not 0 <= rank < mp_size * dp_size:
+        raise ValueError("Invalid parallel configuration")
+    if len(x_train) != len(y_train):
+        raise ValueError("Features and labels must have the same length")
+    group = rank // mp_size
+    # Array-split boundaries retain all samples if the count is uneven.
+    quotient, remainder = divmod(len(x_train), dp_size)
+    start = group * quotient + min(group, remainder)
+    end = start + quotient + (group < remainder)
+    return x_train[start:end], y_train[start:end]
