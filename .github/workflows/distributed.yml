@@ -36,6 +36,12 @@ jobs:
         run: python -m pytest -v -s tests/test_data_split.py tests/test_zero_dp_stage3_adam.py --junitxml=results/training.xml 2>&1 | tee results/training.log
       - name: Independent dense oracle and padding tests
         run: mpirun -n 4 bash -c 'python -m pytest -v validation/test_independent.py --junitxml=results/independent-$OMPI_COMM_WORLD_RANK.xml' 2>&1 | tee results/independent.log
+      - name: Original full MNIST unified training in three parallel configurations
+        run: |
+          mpirun -n 4 python unified_train.py --mp_size 1 --dp_size 4 2>&1 | tee results/unified-dp.log
+          mpirun -n 4 python unified_train.py --mp_size 2 --dp_size 2 2>&1 | tee results/unified-naive.log
+          mpirun -n 4 python unified_train.py --mp_size 4 --dp_size 1 --megatron-mp 2>&1 | tee results/unified-megatron.log
+          python validation/check_training.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:
