@@ -73,7 +73,7 @@ def get_info(
     else:
         if out_dim % mp_size:
             raise ValueError("Output dimension must be divisible by mp_size")
-        part_in_dim = in_dim if is_fc1 else in_dim
+        part_in_dim = in_dim
         part_out_dim = out_dim // mp_size
     return mp_idx, dp_idx, mp_comm, dp_comm, part_in_dim, part_out_dim
 
